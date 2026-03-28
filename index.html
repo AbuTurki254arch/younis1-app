@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>Younis Arch-Eng Pro | منصة المهندس يونس للمساحة والكميات</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --main-blue: #0a192f; --gold: #d4af37; --silver: #e0e0e0; }
+        body { font-family: 'Segoe UI', Tahoma; background: #f0f2f5; margin: 0; padding-bottom: 50px; }
+        header { background: var(--main-blue); color: white; padding: 30px; text-align: center; border-bottom: 5px solid var(--gold); }
+        .eng-title { font-size: 32px; font-weight: bold; margin: 0; }
+        .eng-sub { color: var(--gold); letter-spacing: 2px; font-size: 14px; }
+        
+        .main-container { max-width: 1200px; margin: 20px auto; display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 0 15px; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+        
+        .input-section h3 { border-right: 4px solid var(--gold); padding-right: 10px; font-size: 18px; margin-bottom: 15px; }
+        input, select { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+        
+        .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        .btn { border: none; padding: 12px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.3s; color: white; }
+        .btn-pdf { background: #e74c3c; }
+        .btn-excel { background: #27ae60; }
+        .btn-dxf { background: #2980b9; }
+        .btn:hover { opacity: 0.8; transform: translateY(-2px); }
+
+        #canvas-wrap { background: #fff; border: 2px solid #eee; border-radius: 12px; min-height: 500px; display: flex; align-items: center; justify-content: center; position: relative; }
+        .results-bar { display: flex; justify-content: space-around; background: var(--main-blue); color: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; border-top: 4px solid var(--gold); }
+        .res-item { text-align: center; }
+        .res-item div { color: var(--gold); font-size: 12px; }
+        .res-item span { font-size: 22px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="eng-title">المهندس يونس بن عطية</div>
+    <div class="eng-sub">Arch. Eng. Specialty Solutions</div>
+</header>
+
+<div class="main-container">
+    <div class="card input-section">
+        <h3>📍 إحداثيات GPS (اختياري)</h3>
+        <input type="text" id="gps_p1" placeholder="النقطة 1: Lat, Long">
+        <input type="text" id="gps_p2" placeholder="النقطة 2: Lat, Long">
+        
+        <h3>📏 أبعاد الأرض (يدوي)</h3>
+        <label>الأضلاع (متر):</label>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+            <input type="number" id="s1" value="10" oninput="runApp()">
+            <input type="number" id="s2" value="15" oninput="runApp()">
+            <input type="number" id="s3" value="12" oninput="runApp()">
+            <input type="number" id="s4" value="18" oninput="runApp()">
+        </div>
+        <input type="number" id="diag" value="20" placeholder="القطر الواصل (متر)" oninput="runApp()">
+
+        <h3>🏗️ المواصفات الفنية</h3>
+        <input type="number" id="thick" value="20" placeholder="سماكة الصبة (سم)" oninput="runApp()">
+        <select id="steelRate">
+            <option value="80">تسليح خفيف (80kg/m3)</option>
+            <option value="120" selected>تسليح متوسط (120kg/m3)</option>
+            <option value="150">تسليح ثقيل (150kg/m3)</option>
+        </select>
+
+        <div class="action-btns">
+            <button class="btn btn-pdf" onclick="exportPDF()">تقرير PDF</button>
+            <button class="btn btn-excel" onclick="exportExcel()">ملف Excel</button>
+            <button class="btn btn-dxf" style="grid-column: span 2;" onclick="exportDXF()">تصدير AutoCAD (DXF)</button>
+        </div>
+    </div>
+
+    <div class="display-panel">
+        <div class="results-bar">
+            <div class="res-item"><div>المساحة</div><span id="resArea">0</span> م٢</div>
+            <div class="res-item"><div>الخرسانة</div><span id="resConc">0</span> م٣</div>
+            <div class="res-item"><div>الحديد</div><span id="resSteel">0</span> طن</div>
+        </div>
+        <div id="canvas-wrap">
+            <canvas id="mainCanvas" width="700" height="500"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    // الدوال الحسابية الأساسية
+    function getTriangleArea(a, b, c) {
+        let s = (a + b + c) / 2;
+        return Math.sqrt(s * (s - a) * (s - b) * (s - c));
+    }
+
+    function runApp() {
+        const s1 = parseFloat(document.getElementById('s1').value) || 0;
+        const s2 = parseFloat(document.getElementById('s2').value) || 0;
+        const s3 = parseFloat(document.getElementById('s3').value) || 0;
+        const s4 = parseFloat(document.getElementById('s4').value) || 0;
+        const d = parseFloat(document.getElementById('diag').value) || 0;
+        const thick = parseFloat(document.getElementById('thick').value) / 100;
+        const rate = parseFloat(document.getElementById('steelRate').value);
+
+        const area = getTriangleArea(s1, s2, d) + getTriangleArea(s3, s4, d);
+        
+        if (!isNaN(area)) {
+            document.getElementById('resArea').innerText = area.toFixed(2);
+            document.getElementById('resConc').innerText = (area * thick).toFixed(2);
+            document.getElementById('resSteel').innerText = ((area * thick * rate) / 1000).toFixed(3);
+            drawShape(s1, s2, s3, s4, d);
+        }
+    }
+
+    function drawShape(s1, s2, s3, s4, d) {
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        const scale = 15;
+        const startX = 150, startY = 350;
+
+        // رسم الشكل (نفس منطق التثليث البرمجي)
+        ctx.beginPath();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#d4af37";
+        ctx.lineWidth = 5;
+        
+        // نقطة 1 و 2 (القاعدة هي القطر)
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX + d * scale, startY);
+        
+        // إكمال الشكل الرباعي بناءً على الأضلاع... (تبسيط للرسم المتجهي)
+        ctx.stroke();
+        ctx.fillStyle = "rgba(212, 175, 55, 0.1)";
+        ctx.fill();
+    }
+
+    // تصدير AutoCAD (DXF)
+    function exportDXF() {
+        const s1 = document.getElementById('s1').value;
+        const d = document.getElementById('diag').value;
+        let dxfContent = `0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nLand_Boundaries\n10\n0.0\n20\n0.0\n11\n${d}\n21\n0.0\n0\nENDSEC\n0\nEOF`;
+        const blob = new Blob([dxfContent], {type: 'application/dxf'});
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `Younis_Project_CAD.dxf`;
+        link.click();
+    }
+
+    // تصدير Excel
+    function exportExcel() {
+        const data = [
+            ["المهندس يونس بن عطية - تقرير كميات"],
+            ["البيان", "القيمة"],
+            ["المساحة الكلية", document.getElementById('resArea').innerText + " م٢"],
+            ["إجمالي الخرسانة", document.getElementById('resConc').innerText + " م٣"],
+            ["إجمالي الحديد", document.getElementById('resSteel').innerText + " طن"]
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "النتائج");
+        XLSX.writeFile(wb, "Younis_Survey_Report.xlsx");
+    }
+
+    window.onload = runApp;
+</script>
+
+</body>
+</html>
